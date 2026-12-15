@@ -99,9 +99,21 @@ public:
   // enables/disable auto focus
   void set_auto_focus(int value);
 
-  // Set video device parameters
-  void set_v4l_parameter(const std::string &param, int value);
-  void set_v4l_parameter(const std::string &param, const std::string &value);
+  // Set video device parameters. Return false if v4l2-ctl reported an error.
+  bool set_v4l_parameter(const std::string &param, int value);
+  bool set_v4l_parameter(const std::string &param, const std::string &value);
+
+  // Read an integer video device parameter. Return false if it could not be
+  // read.
+  bool get_v4l_parameter(const std::string &param, int &value);
+
+  // Set an integer video device parameter, read it back, and retry until the
+  // device reports `value` or `max_attempts` is reached. Logs an error and
+  // returns false if the value never sticks. If the control does not accept
+  // `value`, changes `value` to the nearest value it does accept and sets
+  // that.
+  bool set_v4l_parameter_verified(const std::string &param, int &value,
+                                  int max_attempts, double retry_delay_sec);
 
   static bool device_supports_pixel_format(const std::string &device,
                                            const std::string &pixel_format);
