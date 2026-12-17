@@ -77,6 +77,10 @@ install(TARGETS ${PROJECT_NAME}_node ${PROJECT_NAME}
 )
 
 ## Copy launch files
+catkin_install_python(PROGRAMS scripts/check_camera_controls.py
+  DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
+)
+
 install(DIRECTORY launch/
   DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}/launch
   FILES_MATCHING PATTERN "*.launch"
@@ -95,5 +99,9 @@ if(CATKIN_ENABLE_TESTING)
   catkin_add_gtest(test_detection_roi test/test_detection_roi.cpp)
   if(TARGET test_detection_roi)
     target_include_directories(test_detection_roi PRIVATE include)
+  endif()
+  catkin_add_gtest(test_v4l_param_utils test/test_v4l_param_utils.cpp)
+  if(TARGET test_v4l_param_utils)
+    target_include_directories(test_v4l_param_utils PRIVATE include)
   endif()
 endif()

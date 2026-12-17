@@ -77,6 +77,15 @@ const int AUTO_EXPOSURE_APERTURE_PRIORITY_MODE = 3;
 //! \brief Delay time in seconds to wait before set auto_exposure setting
 const int WAIT_CHANGING_AUTO_EXPOSURE_SEC = 2;
 
+//! \brief Write and read-back attempts for camera controls. A UVC control
+//! write can fail transiently ("Protocol error") right after an auto mode
+//! change, e.g. auto_exposure or white_balance_automatic, which would
+//! otherwise leave the camera on the value that auto mode picked.
+const int CONTROL_WRITE_ATTEMPTS = 5;
+
+//! \brief Delay in seconds between control write attempts
+const double CONTROL_WRITE_RETRY_DELAY_SEC = 0.5;
+
 //! \brief Timer period in seconds between calls to reset camera exposure
 //! setting
 const double AUTO_RESET_EXPOSURE_PERIOD = 60.0;
@@ -378,65 +387,62 @@ public:
 
     // set camera parameters
     if (brightness_ >= 0) {
-      cam_.set_v4l_parameter("brightness", brightness_);
+      setControl("brightness", brightness_);
     }
 
     if (contrast_ >= 0) {
-      cam_.set_v4l_parameter("contrast", contrast_);
+      setControl("contrast", contrast_);
     }
 
     if (saturation_ >= 0) {
-      cam_.set_v4l_parameter("saturation", saturation_);
+      setControl("saturation", saturation_);
     }
 
     if (sharpness_ >= 0) {
-      cam_.set_v4l_parameter("sharpness", sharpness_);
+      setControl("sharpness", sharpness_);
     }
 
     if (gain_ >= 0) {
-      cam_.set_v4l_parameter("gain", gain_);
+      setControl("gain", gain_);
     }
 
     if (power_line_frequency_ >= 0) {
-      cam_.set_v4l_parameter("power_line_frequency", power_line_frequency_);
+      setControl("power_line_frequency", power_line_frequency_);
     }
 
     if (gamma_ >= 0) {
-      cam_.set_v4l_parameter("gamma", gamma_);
+      setControl("gamma", gamma_);
     }
 
     if (backlight_compensation_ >= 0) {
-      cam_.set_v4l_parameter("backlight_compensation", backlight_compensation_);
+      setControl("backlight_compensation", backlight_compensation_);
     }
 
     // check auto white balance
     if (auto_white_balance_) {
+      // The camera picks the white balance, so there is nothing to check.
       cam_.set_v4l_parameter("white_balance_automatic", 1);
     } else {
-      cam_.set_v4l_parameter("white_balance_automatic", 0);
-      cam_.set_v4l_parameter("white_balance_temperature", white_balance_);
+      setModeControl("white_balance_automatic", 0);
+      setControl("white_balance_temperature", white_balance_);
     }
 
     // Just loading the file configuration without reset exposure routine.
     if (!autoexposure_) {
-      // turn off exposure control
-      cam_.set_v4l_parameter("auto_exposure", AUTO_EXPOSURE_MANUAL_MODE);
-      // change the exposure level
-      cam_.set_v4l_parameter("exposure_time_absolute", exposure_);
+      setManualExposure();
     } else {
       // turn on exposure auto control
-      cam_.set_v4l_parameter("auto_exposure",
-                             AUTO_EXPOSURE_APERTURE_PRIORITY_MODE);
+      setModeControl("auto_exposure", AUTO_EXPOSURE_APERTURE_PRIORITY_MODE);
     }
 
     // check auto focus
     if (autofocus_) {
       cam_.set_auto_focus(1);
-      cam_.set_v4l_parameter("focus_auto", 1);
+      setModeControl("focus_auto", 1);
     } else {
-      cam_.set_v4l_parameter("focus_auto", 0);
+      setModeControl("focus_auto", 0);
       if (focus_ >= 0) {
-        cam_.set_v4l_parameter("focus_absolute", focus_);
+        setControl("focus_absolute", focus_);
       }
     }
 
@@ -663,20 +669,49 @@ public:
 
   void resetExposureSettings() {
     // Set auto exposure to on
-    cam_.set_v4l_parameter("auto_exposure",
-                           AUTO_EXPOSURE_APERTURE_PRIORITY_MODE);
+    setModeControl("auto_exposure", AUTO_EXPOSURE_APERTURE_PRIORITY_MODE);
 
     std::this_thread::sleep_for(
         std::chrono::seconds{WAIT_CHANGING_AUTO_EXPOSURE_SEC});
 
-    // Set exposure time to off
-    cam_.set_v4l_parameter("auto_exposure", AUTO_EXPOSURE_MANUAL_MODE);
+    // Switch back to manual exposure and apply the configured level
+    setManualExposure(WAIT_CHANGING_AUTO_EXPOSURE_SEC);
+  }
 
-    std::this_thread::sleep_for(
-        std::chrono::seconds{WAIT_CHANGING_AUTO_EXPOSURE_SEC});
+  /**
+   * Put the camera in manual exposure mode at the configured exposure level,
+   * verifying each control reads back and retrying if it does not.
+   *
+   * @param settle_sec Seconds to wait after the mode change before writing
+   *     the exposure level.
+   * @return false if either control could not be applied.
+   */
+  bool setManualExposure(int settle_sec = 0) {
+    const bool mode_ok =
+        setModeControl("auto_exposure", AUTO_EXPOSURE_MANUAL_MODE);
+    if (settle_sec > 0)
+      std::this_thread::sleep_for(std::chrono::seconds{settle_sec});
+    if (exposure_ < 0)
+      return mode_ok;
+    const bool level_ok = setControl("exposure_time_absolute", exposure_);
+    return mode_ok && level_ok;
+  }
 
-    // Set the manual exposure level
-    cam_.set_v4l_parameter("exposure_time_absolute", exposure_);
+  /**
+   * Set a camera control, read it back, and retry until it sticks.
+   *
+   * @param value Changed to the nearest value the control accepts, if it does
+   *     not accept this one, so later writes use that value.
+   * @return false if the control could not be applied.
+   */
+  bool setControl(const std::string &param, int &value) {
+    return cam_.set_v4l_parameter_verified(param, value, CONTROL_WRITE_ATTEMPTS,
+                                           CONTROL_WRITE_RETRY_DELAY_SEC);
+  }
+
+  /** setControl() for a fixed value, such as an auto mode switch. */
+  bool setModeControl(const std::string &param, int value) {
+    return setControl(param, value);
   }
 
   void checkAutoResetExposure(const ros::TimerEvent &) {

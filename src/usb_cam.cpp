@@ -53,7 +53,11 @@
 #include <ros/ros.h>
 #include <sensor_msgs/fill_image.h>
 
+#include <chrono>
+#include <thread>
+
 #include <usb_cam/usb_cam.h>
+#include <usb_cam/v4l_param_utils.h>
 
 #define CLEAR(x) memset(&(x), 0, sizeof(x))
 
@@ -1119,40 +1123,143 @@ void UsbCam::set_auto_focus(int value) {
  * @param param The name of the parameter to set
  * @param param The value to assign
  */
-void UsbCam::set_v4l_parameter(const std::string &param, int value) {
-  set_v4l_parameter(param, boost::lexical_cast<std::string>(value));
+bool UsbCam::set_v4l_parameter(const std::string &param, int value) {
+  return set_v4l_parameter(param, boost::lexical_cast<std::string>(value));
 }
+
+namespace {
+/**
+ * Run a shell command and capture its combined stdout and stderr.
+ *
+ * @return false if the command could not be started.
+ */
+bool run_command(const std::string &cmd, std::string &output) {
+  output.clear();
+  char buffer[256];
+  FILE *stream = popen(cmd.c_str(), "r");
+  if (!stream)
+    return false;
+  while (!feof(stream))
+    if (fgets(buffer, sizeof(buffer), stream) != NULL)
+      output.append(buffer);
+  pclose(stream);
+  return true;
+}
+} // namespace
+
 /**
  * Set video device parameter via call to v4l-utils.
  *
  * @param param The name of the parameter to set
  * @param param The value to assign
+ * @return false if v4l2-ctl could not be run or reported an error
  */
-void UsbCam::set_v4l_parameter(const std::string &param,
+bool UsbCam::set_v4l_parameter(const std::string &param,
                                const std::string &value) {
   is_changing_config(true);
-  // build the command
   std::stringstream ss;
   ss << "v4l2-ctl --device=" << camera_dev_ << " -c " << param << "=" << value
      << " 2>&1";
-  std::string cmd = ss.str();
+  const std::string cmd = ss.str();
 
-  // capture the output
+  bool ok = true;
   std::string output;
-  int buffer_size = 256;
-  char buffer[buffer_size];
-  FILE *stream = popen(cmd.c_str(), "r");
-  if (stream) {
-    while (!feof(stream))
-      if (fgets(buffer, buffer_size, stream) != NULL)
-        output.append(buffer);
-    pclose(stream);
-    // any output should be an error
-    if (output.length() > 0)
-      ROS_WARN("%s", output.c_str());
-  } else
+  if (!run_command(cmd, output)) {
     ROS_WARN("usb_cam_node could not run '%s'", cmd.c_str());
+    ok = false;
+  } else if (output.length() > 0) {
+    // any output should be an error
+    ROS_WARN("%s", output.c_str());
+    ok = false;
+  }
   is_changing_config(false);
+  return ok;
+}
+
+/**
+ * Read an integer video device parameter via call to v4l-utils.
+ *
+ * @param param The name of the parameter to read
+ * @param value Set to the parameter's current value on success
+ * @return false if v4l2-ctl could not be run or did not report the value
+ */
+bool UsbCam::get_v4l_parameter(const std::string &param, int &value) {
+  std::stringstream ss;
+  ss << "v4l2-ctl --device=" << camera_dev_ << " -C " << param << " 2>&1";
+  const std::string cmd = ss.str();
+
+  std::string output;
+  if (!run_command(cmd, output)) {
+    ROS_WARN("usb_cam_node could not run '%s'", cmd.c_str());
+    return false;
+  }
+  if (!parseV4l2CtlValue(output, param, value)) {
+    ROS_WARN("Could not read %s from %s: %s", param.c_str(),
+             camera_dev_.c_str(), output.c_str());
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Set an integer video device parameter and retry until it reads back.
+ *
+ * @param param The name of the parameter to set
+ * @param value The value to assign. Changed to the nearest value the control
+ *     accepts if it does not accept this one.
+ * @param max_attempts Number of write and read-back attempts
+ * @param retry_delay_sec Seconds to wait between attempts
+ * @return true once the device reports `value`
+ */
+bool UsbCam::set_v4l_parameter_verified(const std::string &param, int &value,
+                                        int max_attempts,
+                                        double retry_delay_sec) {
+  std::string controls;
+  V4lControlRange range;
+  if (!run_command("v4l2-ctl --device=" + camera_dev_ + " --list-ctrls 2>&1",
+                   controls) ||
+      !parseV4l2CtlRange(controls, param, range)) {
+    // The device has no such control, or could not list its controls.
+    // Retrying would not help the former, so set it once as before.
+    ROS_WARN("%s did not list %s; setting it to %d without checking",
+             camera_dev_.c_str(), param.c_str(), value);
+    set_v4l_parameter(param, value);
+    return false;
+  }
+
+  // A value the control does not accept would never read back, so use the
+  // nearest value it does accept.
+  const int nearest = static_cast<int>(nearestValidV4lValue(range, value));
+  if (nearest != value) {
+    ROS_WARN("%s=%d on %s is not a value it accepts (%ld to %ld, step %ld); "
+             "using %d",
+             param.c_str(), value, camera_dev_.c_str(), range.min, range.max,
+             range.step, nearest);
+    value = nearest;
+  }
+
+  const auto result = setV4lParameterVerified(
+      [&]() { return set_v4l_parameter(param, value); },
+      [&](int &readback) { return get_v4l_parameter(param, readback); }, value,
+      max_attempts, [&]() {
+        std::this_thread::sleep_for(
+            std::chrono::duration<double>(retry_delay_sec));
+      });
+  if (result.ok) {
+    if (result.attempts > 1)
+      ROS_WARN("%s=%d on %s took %d attempts", param.c_str(), value,
+               camera_dev_.c_str(), result.attempts);
+    return true;
+  }
+  if (result.have_readback)
+    ROS_ERROR("Failed to set %s=%d on %s after %d attempts; device reports %d",
+              param.c_str(), value, camera_dev_.c_str(), result.attempts,
+              result.readback);
+  else
+    ROS_ERROR("Failed to set %s=%d on %s after %d attempts; could not read it "
+              "back",
+              param.c_str(), value, camera_dev_.c_str(), result.attempts);
+  return false;
 }
 
 UsbCam::io_method UsbCam::io_method_from_string(const std::string &str) {
