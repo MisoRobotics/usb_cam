@@ -1142,8 +1142,7 @@ bool run_command(const std::string &cmd, std::string &output) {
   while (!feof(stream))
     if (fgets(buffer, sizeof(buffer), stream) != NULL)
       output.append(buffer);
-  pclose(stream);
-  return true;
+  return pclose(stream) == 0;
 }
 } // namespace
 
