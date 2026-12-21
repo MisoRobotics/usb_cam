@@ -114,7 +114,7 @@ inline long nearestValidV4lValue(const V4lControlRange &range, long value) {
   if (value <= range.min)
     return range.min;
   if (value >= range.max)
-    return range.max;
+    return range.min + ((range.max - range.min) / range.step) * range.step;
   const long offset = value - range.min;
   long steps = offset / range.step;
   if ((offset % range.step) * 2 >= range.step)
