@@ -305,6 +305,8 @@ def main(argv=None):
         autoexposure = camera_yaml[cam].get("autoexposure")
         if autoexposure is None:
             autoexposure = rosparam_get(AUTO_EXPOSURE_PARAM_FORMAT.format(cam))
+        if autoexposure is None:
+            autoexposure = True
         expected = expected_controls(camera_yaml[cam], bool(autoexposure), args.all)
 
         actual, error = read_controls(dev, list(expected))
