@@ -691,10 +691,10 @@ public:
         setModeControl("auto_exposure", AUTO_EXPOSURE_MANUAL_MODE);
     if (settle_sec > 0)
       std::this_thread::sleep_for(std::chrono::seconds{settle_sec});
-    if (exposure_ < 0)
-      return mode_ok;
-    const bool level_ok = setControl("exposure_time_absolute", exposure_);
-    return mode_ok && level_ok;
+    const bool level_ok =
+        exposure_ < 0 || setControl("exposure_time_absolute", exposure_);
+    const bool gain_ok = gain_ < 0 || setControl("gain", gain_);
+    return mode_ok && level_ok && gain_ok;
   }
 
   /**
