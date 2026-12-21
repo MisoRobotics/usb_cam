@@ -115,10 +115,14 @@ def expected_controls(cam_config, autoexposure, check_all):
         for key, control in EXTRA_CONTROLS.items():
             if key in cam_config and cam_config[key] >= 0:
                 expected[control] = int(cam_config[key])
-        # Auto white balance is on unless camera.yaml turns it off, and then
-        # the camera picks the white balance, so there is nothing to check.
-        if not cam_config.get("auto_white_balance", DEFAULT_AUTO_WHITE_BALANCE):
-            expected["white_balance_automatic"] = 0
+        # Check an explicitly configured mode; temperature is only fixed
+        # when automatic white balance is disabled.
+        auto_white_balance = cam_config.get(
+            "auto_white_balance", DEFAULT_AUTO_WHITE_BALANCE
+        )
+        if "auto_white_balance" in cam_config:
+            expected["white_balance_automatic"] = int(bool(auto_white_balance))
+        if not auto_white_balance:
             if cam_config.get("white_balance", -1) >= 0:
                 expected["white_balance_temperature"] = int(
                     cam_config["white_balance"]
