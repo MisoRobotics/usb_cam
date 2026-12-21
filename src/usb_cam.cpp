@@ -1218,12 +1218,9 @@ bool UsbCam::set_v4l_parameter_verified(const std::string &param, int &value,
   if (!run_command("v4l2-ctl --device=" + camera_dev_ + " --list-ctrls 2>&1",
                    controls) ||
       !parseV4l2CtlRange(controls, param, range)) {
-    // The device has no such control, or could not list its controls.
-    // Retrying would not help the former, so set it once as before.
-    ROS_WARN("%s did not list %s; setting it to %d without checking",
+    // Verify the original value when range discovery is unavailable.
+    ROS_WARN("%s did not list %s; setting it to %d without range adjustment",
              camera_dev_.c_str(), param.c_str(), value);
-    set_v4l_parameter(param, value);
-    return false;
   }
 
   // A value the control does not accept would never read back, so use the
