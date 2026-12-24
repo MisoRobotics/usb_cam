@@ -23,8 +23,8 @@ Changelog for package usb_cam
 * fix bug for byte count in a pixel (3 bytes not 24 bytes) (`#40 <https://github.com/ros-drivers/usb_cam/issues/40>`_ )
 * Contributors: Daniel Seifert, Eric Zavesky, Kei Okada, Ludovico Russo, Russell Toris, honeytrap15
 
-Forthcoming
------------
+1.2.0 (2026-12-24)
+------------------
 * Update CODEOWNERS to reflect new ownership
 * Merge pull request `#85 <https://github.com/MisoRobotics/usb_cam/issues/85>`_ from MisoRobotics/user/bwillimon/dev/reduce_image_topics
   F3-14993: Reduce Image Topics
