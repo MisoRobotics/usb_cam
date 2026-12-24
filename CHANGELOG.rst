@@ -23,6 +23,16 @@ Changelog for package usb_cam
 * fix bug for byte count in a pixel (3 bytes not 24 bytes) (`#40 <https://github.com/ros-drivers/usb_cam/issues/40>`_ )
 * Contributors: Daniel Seifert, Eric Zavesky, Kei Okada, Ludovico Russo, Russell Toris, honeytrap15
 
+Forthcoming
+-----------
+* Update CODEOWNERS to reflect new ownership
+* Merge pull request `#85 <https://github.com/MisoRobotics/usb_cam/issues/85>`_ from MisoRobotics/user/bwillimon/dev/reduce_image_topics
+  F3-14993: Reduce Image Topics
+* Publish cropped image and add check to publish raw data if there are subs
+* Merge pull request `#82 <https://github.com/MisoRobotics/usb_cam/issues/82>`_ from MisoRobotics/master
+  Backmerge 1.1.2 into develop for flippy-3.5.2-noetic
+* Contributors: Bryan Willimon, Chris Dedeian, Jane Ivanova, stefhakansson
+
 1.1.2 (2026-06-01)
 ------------------
 * Merge pull request `#80 <https://github.com/MisoRobotics/usb_cam/issues/80>`_ from MisoRobotics/user/ssarfraz/feature/log-compressed-images
